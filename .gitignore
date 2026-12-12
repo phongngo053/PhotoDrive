@@ -1,0 +1,10 @@
+*.exe
+*.exe~
+*.syso
+*.test
+*.log
+*.db*
+*.chk
+*.dpapi
+.env*
+last-account.json

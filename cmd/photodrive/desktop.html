@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PhotoDrive</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#182c38;font:15px/1.55 'Segoe UI',sans-serif}
+main{max-width:1050px;margin:auto;padding:32px 5%}header,section,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}h1{display:flex;align-items:center;gap:12px;letter-spacing:-1px}h2{font-size:17px;margin:0 auto 0 0}
+section,article{padding:20px;background:white;border:1px solid #dfe5ea;border-radius:14px;margin:15px 0}
+.row{margin-top:12px;border-top:1px solid #edf0f4;padding-top:12px;overflow-wrap:anywhere}
+.row span{flex:1;min-width:150px}small{color:#a63e26;width:100%}
+button,select,input{padding:9px 14px;border-radius:8px;border:1px solid #c6d3dc;background:white;color:inherit;font:inherit}
+button{background:#126455;border-color:transparent;color:white;cursor:pointer}button:hover{background:#093f37}
+input{flex:1;min-width:120px}b,output{color:#126455}img{max-width:100%;border-radius:10px}dialog{border:0;border-radius:16px;max-width:92vw}
+</style>
+<main>
+<header><h1><img src="/favicon.ico" width="40" height="40" alt="">PhotoDrive</h1><b id="drive"></b></header>
+<section><h2>Bộ nhớ đệm</h2><button id="clear">Dọn bộ nhớ đệm</button></section>
+<section><h2>Album ngoại tuyến</h2><input id="album" placeholder="/Ảnh/Đà Lạt" aria-label="Đường dẫn album"><button id="pin">Ghim album</button></section>
+<output id="notice" role="status"></output>
+<article><h2>Đồng bộ và bản lưu trên máy</h2><div id="jobs"></div></article>
+<dialog><img alt="Ảnh xem trước"><form method="dialog"><button>Đóng</button></form></dialog>
+</main>
+<script>
+const el=id=>document.getElementById(id),token=location.hash.slice(1)||sessionStorage.keyPD
+sessionStorage.keyPD=token
+history.replaceState(null,'','/')
+async function api(name,body=''){
+ const r=await fetch('/'+name,{method:'POST',headers:{Authorization:'Bearer '+token},body})
+ if(!r.ok)throw Error(await r.text())
+ return r
+}
+async function action(name,arg,msg){
+ el('notice').textContent='Đang xử lý…'
+ try{await api(name,arg);el('notice').textContent=msg;await refresh()}catch(e){el('notice').textContent=e.message}
+}
+el('clear').onclick=()=>action('clear','','Đã dọn cache. Các bản ghim và file đang ghi được giữ lại.')
+el('pin').onclick=()=>action('pin',el('album').value,'Đã ghim album.')
+let previous
+async function preview(p){
+ try{
+ const data=await(await api('preview',p)).blob(),dlg=document.querySelector('dialog'),img=dlg.querySelector('img')
+ img.src=URL.createObjectURL(data);dlg.onclose=()=>URL.revokeObjectURL(img.src);dlg.showModal()
+ }catch(e){el('notice').textContent=e.message}
+}
+async function refresh(){
+ const s=await(await api('status')).json()
+ el('drive').textContent=[s.mount,s.offline?'Ngoại tuyến':s.write?'Cho phép ghi':'Chỉ đọc'].join('  ·  ')
+ el('pin').disabled=s.offline
+ const key=JSON.stringify(s.jobs)
+ if(key===previous)return
+ previous=key
+ el('jobs').textContent=s.jobs.length?'':'Chưa có file lưu trên máy.'
+ for(const j of s.jobs){
+ const row=document.createElement('div');row.className='row'
+ function add(tag,text){const n=document.createElement(tag);n.textContent=text;row.append(n);return n}
+ add('span',j.Path);add('b',j.State)
+ if(j.State==='FAILED'&&s.write)add('button','Thử lại').onclick=()=>action('retry',j.Path,'Đã xếp hàng.')
+ if(j.State==='PINNED'&&/\.(png|jpe?g|nef|cr[23]|arw|dng|raf|rw2)$/i.test(j.Path))add('button','Xem ảnh').onclick=()=>preview(j.Path)
+ if(j.Error)add('small',j.Error)
+ el('jobs').append(row)
+ }
+}
+async function poll(){try{await refresh()}catch(e){el('notice').textContent=e.message}finally{setTimeout(poll,2500)}}
+poll()
+</script></html>
