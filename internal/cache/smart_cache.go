@@ -123,6 +123,11 @@ type inflightCall struct {
 	err     error
 }
 
+type failedRead struct {
+	err   error
+	until time.Time
+}
+
 type seekTracker struct {
 	lastChunk int64
 	ctx       context.Context
@@ -153,6 +158,7 @@ type SmartCache struct {
 
 	inflightMu sync.Mutex
 	inflight   map[string]*inflightCall
+	failures   map[string]failedRead
 
 	ssdMu    sync.Mutex
 	ssdBytes int64
@@ -195,6 +201,7 @@ func NewSmartCache(cfg Config, provider storage.Provider) (*SmartCache, error) {
 		provider:   provider,
 		ram:        newRAMLRU(cfg.RAMLimitBytes),
 		inflight:   make(map[string]*inflightCall),
+		failures:   make(map[string]failedRead),
 		trackers:   make(map[string]*seekTracker),
 		prefetchCh: make(chan prefetchTask, 64),
 		photoCh:    make(chan prefetchTask, 1),
@@ -274,6 +281,9 @@ func (sc *SmartCache) Schedule(ctx context.Context, priority stream.Priority, fe
 
 // ClearCleanCache removes all cached L2 SSD chunk files and resets L1 RAM.
 func (sc *SmartCache) ClearCleanCache() error {
+	sc.inflightMu.Lock()
+	clear(sc.failures)
+	sc.inflightMu.Unlock()
 	sc.ram.mu.Lock()
 	sc.ram.ll.Init()
 	clear(sc.ram.items)
@@ -414,6 +424,13 @@ func (sc *SmartCache) getChunk(ctx context.Context, entry storage.Entry, chunkId
 			return nil, err
 		}
 		sc.inflightMu.Lock()
+		if failed, ok := sc.failures[key]; ok {
+			if time.Now().Before(failed.until) {
+				sc.inflightMu.Unlock()
+				return nil, failed.err
+			}
+			delete(sc.failures, key)
+		}
 		if call, ok := sc.inflight[key]; ok {
 			call.request.Promote(priority)
 			sc.inflightMu.Unlock()
@@ -441,6 +458,9 @@ func (sc *SmartCache) getChunk(ctx context.Context, entry storage.Entry, chunkId
 		var data []byte
 		err := call.request.Run(ctx, func(fetchCtx context.Context) error {
 			var e error
+			if priority <= stream.Seek {
+				fetchCtx = stream.InteractiveRead(fetchCtx)
+			}
 			data, e = sc.provider.ReadRangeExact(fetchCtx, entry, start, expectedLen)
 			if e == nil && int64(len(data)) != expectedLen {
 				return fmt.Errorf("%w: got %d want %d", storage.ErrTruncatedRead, len(data), expectedLen)
@@ -461,6 +481,14 @@ func (sc *SmartCache) getChunk(ctx context.Context, entry storage.Entry, chunkId
 
 		sc.inflightMu.Lock()
 		delete(sc.inflight, key)
+		// Windows retries the same failing page on multiple handles. Keep the
+		// error briefly, never partial data, cancellations or speculative misses.
+		if err != nil && !call.aborted && priority <= stream.Seek {
+			if len(sc.failures) >= 256 {
+				clear(sc.failures)
+			}
+			sc.failures[key] = failedRead{err: err, until: time.Now().Add(12 * time.Second)}
+		}
 		close(call.done)
 		sc.inflightMu.Unlock()
 

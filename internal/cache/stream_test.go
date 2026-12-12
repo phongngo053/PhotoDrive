@@ -117,3 +117,59 @@ func TestCancelledPrefetchDoesNotPoisonReader(t *testing.T) {
 		}
 	})
 }
+
+func TestFailedPageCooldownAndRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := storage.NewMockProvider()
+		e := p.PutFile("/photo.jpg", []byte{7, 8})
+		sc, err := NewSmartCache(Config{ChunkSize: 1, RAMLimitBytes: 10}, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sc.Close()
+		p.SetFailNextReads(1)
+		buf := make([]byte, 1)
+		for range 50 {
+			if n, err := sc.ReadAt(t.Context(), e, buf, 0); n != 0 || err == nil {
+				t.Fatal("expected read error", n, err)
+			}
+		}
+		if p.ReadCalls() != 1 {
+			t.Fatal(p.ReadCalls())
+		}
+		if _, err := sc.ReadAt(t.Context(), e, buf, 1); err != nil || buf[0] != 8 {
+			t.Fatal(err, buf)
+		}
+		time.Sleep(13 * time.Second)
+		if _, err := sc.ReadAt(t.Context(), e, buf, 0); err != nil || buf[0] != 7 {
+			t.Fatal(err, buf)
+		}
+	})
+}
+
+func TestInteractiveHTTPRetryBudget(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, "temporary", 503)
+	}))
+	defer srv.Close()
+	p, err := telecloud.NewProvider(telecloud.Config{BaseURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := NewSmartCache(DefaultConfig(""), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+	e := storage.Entry{ID: "1", ETag: "a", Size: 300}
+	for range 5 {
+		if n, err := sc.ReadAt(t.Context(), e, make([]byte, 8), 0); n != 0 || err == nil {
+			t.Fatal(n, err)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal("unexpected attempts", calls.Load())
+	}
+}

@@ -8,3 +8,4 @@
 *.dpapi
 .env*
 last-account.json
+/cmd/photodrive/winfsp.msi

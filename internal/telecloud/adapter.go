@@ -411,7 +411,11 @@ func (p *Provider) fetchSubRangeWithRetry(ctx context.Context, entry storage.Ent
 	rangeHeader := fmt.Sprintf("bytes=%d-%d", offset, end)
 
 	var lastErr error
-	for attempt := 1; attempt <= maxReadAttempts; attempt++ {
+	attempts := maxReadAttempts
+	if stream.IsInteractiveRead(ctx) {
+		attempts = 2
+	}
+	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -483,7 +487,7 @@ func (p *Provider) fetchSubRangeWithRetry(ctx context.Context, entry storage.Ent
 			strings.Contains(lastErr.Error(), "INTERNAL_ERROR") {
 			stream.ReportPressure(ctx)
 		}
-		if attempt < maxReadAttempts {
+		if attempt < attempts {
 			wait := time.Duration(attempt*attempt) * 250 * time.Millisecond
 			t := time.NewTimer(wait)
 			select {

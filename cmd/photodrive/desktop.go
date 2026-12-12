@@ -222,9 +222,13 @@ type trayOptions struct {
 	Icon                       []byte
 	Mode, Mount, Tools, Layout string
 	Offline, Writable          bool
+	Updates                    bool
+	Version                    string
 }
 
-func startTray(ctx context.Context, wg *sync.WaitGroup, ui trayOptions, apply func(string) error, unmount func()) error {
+func startTray(ctx context.Context, wg *sync.WaitGroup, ui trayOptions, apply func(string) error, unmount func(), updates chan<- struct{}) error {
+	ui.Updates = updates != nil
+	ui.Version = appVersion
 	cmd := powershell(ctx, trayScript)
 	configureLoginWindow(cmd.SysProcAttr)
 	cmd.Stderr = os.Stderr
@@ -252,6 +256,11 @@ func startTray(ctx context.Context, wg *sync.WaitGroup, ui trayOptions, apply fu
 				if len(os.Args) == 1 {
 					restore := hidePrivateConsole()
 					defer restore()
+				}
+			case "update":
+				select {
+				case updates <- struct{}{}:
+				default:
 				}
 			case "unmount":
 				unmount()

@@ -64,5 +64,9 @@
         </ControlTemplate>
       </Button.Template>
     </Button>
+    <TextBlock Margin="0,12,0,0" FontSize="11" TextAlignment="Center" Foreground="#536475" TextWrapping="Wrap">
+      <Hyperlink Name="LicenseLink" Foreground="#12675B">PhotoDrive · GPL-3.0</Hyperlink><LineBreak/>
+      <Hyperlink Name="WinFspLink" Foreground="#12675B">WinFsp - Windows File System Proxy</Hyperlink>, Copyright (C) Bill Zissimopoulos
+    </TextBlock>
   </StackPanel>
 </Window>

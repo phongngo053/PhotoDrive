@@ -106,6 +106,18 @@ func (s *Scheduler) dispatch() {
 
 type pressureKey struct{}
 
+type interactiveKey struct{}
+
+// InteractiveRead marks requests blocking a Windows file operation. Background
+// copies and consistency checks keep their full retry policy.
+func InteractiveRead(ctx context.Context) context.Context {
+	return context.WithValue(ctx, interactiveKey{}, true)
+}
+
+func IsInteractiveRead(ctx context.Context) bool {
+	return ctx.Value(interactiveKey{}) == true
+}
+
 // ReportPressure signals overload even when the provider's internal retry succeeds.
 func ReportPressure(ctx context.Context) {
 	if report, ok := ctx.Value(pressureKey{}).(func()); ok {

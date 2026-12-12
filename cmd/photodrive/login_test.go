@@ -14,13 +14,13 @@ import (
 
 func TestLoginForm(t *testing.T) {
 	// Exercise the embedded Windows controls without showing a dialog.
-	script := strings.Replace(loginScript, "$form.ShowDialog()", "'OK'", 1)
+	script := strings.Replace(loginScript, "$form.ShowDialog()", "$(if ($submit.Text -ne 'Tạo ổ P:') { throw 'drive label' }; 'OK')", 1)
 	cmd := powershell(context.Background(), script)
 	configureLoginWindow(cmd.SysProcAttr)
 	if cmd.SysProcAttr.HideWindow {
 		t.Fatal("SW_HIDE hides the first login dialog")
 	}
-	cmd.Stdin = strings.NewReader("{\"Icon\":\"" + base64.StdEncoding.EncodeToString(appIcon) + "\",\"URL\":\"https://example.org\",\"Username\":\"Thử\",\"Remember\":true}\n")
+	cmd.Stdin = strings.NewReader("{\"Icon\":\"" + base64.StdEncoding.EncodeToString(appIcon) + "\",\"Mount\":\"P:\",\"URL\":\"https://example.org\",\"Username\":\"Thử\",\"Remember\":true}\n")
 	data, err := cmd.CombinedOutput()
 	var got loginInput
 	if err != nil || json.Unmarshal(data, &got) != nil || got.Username != "Thử" || !got.Remember || got.URL != "https://example.org" {

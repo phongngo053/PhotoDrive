@@ -89,15 +89,31 @@ func main() {
 	if len(os.Args) == 1 || *dashboardEnabled || *resume {
 		*desktop = true
 	}
+	if err := checkDriveLetter(*mountPoint); err != nil {
+		startupError(*desktop, err)
+	}
+	var setup func() error
+	if *desktop && len(winfspMSI) > 0 {
+		setup = func() error { return installWinFsp(*mountPoint) }
+	}
+	if err := ensureWinFsp(loadWinFsp, setup); err != nil {
+		if err == context.Canceled {
+			return
+		}
+		startupError(*desktop, err)
+	}
 	home, err := os.UserConfigDir()
 	if err != nil {
-		log.Fatal(err)
+		startupError(*desktop, err)
 	}
 	var prompt func(loginInput) (loginInput, error)
 	if *desktop && !*offline && (len(os.Args) == 1 || *username == "" || *password == "") {
-		prompt = promptLogin
-		if *resume {
-			prompt = resumeLogin
+		prompt = func(in loginInput) (loginInput, error) {
+			in.Mount = *mountPoint
+			if *resume {
+				return resumeLogin(in)
+			}
+			return promptLogin(in)
 		}
 	}
 	provider, key, settings, err := connect(filepath.Join(home, "PhotoDrive"), loginInput{
@@ -107,7 +123,11 @@ func main() {
 		return
 	}
 	if err != nil {
-		log.Fatal(err)
+		startupError(*desktop, err)
+	}
+	// Another instance may have mounted while the login dialog was open.
+	if err := checkDriveLetter(*mountPoint); err != nil {
+		startupError(*desktop, err)
 	}
 	if *mode == "" {
 		b, _ := os.ReadFile(filepath.Join(settings, "profile"))
@@ -117,7 +137,7 @@ func main() {
 		}
 	}
 	if _, ok := profiles[*mode]; !ok {
-		log.Fatal("Unknown profile")
+		startupError(*desktop, fmt.Errorf("Chế độ không hợp lệ (%s).", *mode))
 	}
 	explicit := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
@@ -145,20 +165,28 @@ func main() {
 	}
 	cCfg := configFor(*mode)
 	if *chunkMB < 1 || *chunkMB > 64 || cCfg.PrefetchWorkers < 1 || cCfg.PrefetchWorkers > 32 || cCfg.RAMLimitBytes < 1 || cCfg.SSDQuotaBytes < 1 || cCfg.ReadAheadBytes < 0 {
-		log.Fatal("Invalid cache settings")
+		startupError(*desktop, fmt.Errorf("Cấu hình bộ nhớ đệm không hợp lệ."))
 	}
 	root, err := os.UserCacheDir()
 	if err != nil {
-		log.Fatal(err)
+		startupError(*desktop, err)
 	}
+	pending := make(chan pendingUpdate, 1)
+	defer func() {
+		select {
+		case p := <-pending:
+			p.replace(*mountPoint)
+		default:
+		}
+	}()
 	journal, err := writeback.Open(filepath.Join(root, "PhotoDrive", "library", key), provider)
 	if err != nil {
-		log.Fatal(err)
+		startupError(*desktop, err)
 	}
 	defer journal.Close()
 	sc, err := cache.NewSmartCache(cCfg, provider)
 	if err != nil {
-		log.Fatalf("SmartCache init failed: %v", err)
+		startupError(*desktop, fmt.Errorf("Không khởi tạo được bộ nhớ đệm. %w", err))
 	}
 	defer sc.Close()
 	journal.Schedule = sc.Schedule
@@ -168,7 +196,7 @@ func main() {
 	defer func() { stop(); wg.Wait() }()
 	if *pin != "" {
 		if err = journal.Pin(ctx, *pin); err != nil {
-			log.Fatal(err)
+			startupError(*desktop, err)
 		}
 	}
 	pfs := vfs.NewLocalFS(journal, sc, *write)
@@ -190,7 +218,7 @@ func main() {
 		if *dashboardEnabled {
 			ui.Tools, err = startDashboard(ctx, &wg, journal, sc, *mountPoint, *write, *offline)
 			if err != nil {
-				log.Fatal(err)
+				startupError(*desktop, err)
 			}
 		}
 		apply := func(name string) error {
@@ -200,13 +228,18 @@ func main() {
 			sc.Tune(configFor(name))
 			return nil
 		}
-		if err = startTray(ctx, &wg, ui, apply, func() { host.Unmount() }); err != nil {
-			log.Fatal(err)
+		var updates chan struct{}
+		if len(winfspMSI) != 0 && !*offline && !*write && len(*mountPoint) == 2 && (*mountPoint)[1] == ':' {
+			updates = make(chan struct{})
+			wg.Go(func() { watchUpdates(ctx, updates, pending, host.Unmount) })
+		}
+		if err = startTray(ctx, &wg, ui, apply, func() { host.Unmount() }, updates); err != nil {
+			startupError(*desktop, err)
 		}
 	}
 	fmt.Printf("Mounting PhotoDrive at %s (writeback=%t) ...\n", *mountPoint, *write)
 	if !host.Mount(*mountPoint, opts) {
-		log.Fatalf("Failed to mount %s (ensure WinFsp is installed and drive letter %s is free)", *mountPoint, *mountPoint)
+		startupError(*desktop, fmt.Errorf("Không tạo được ổ %s Hãy kiểm tra WinFsp và đảm bảo ổ đĩa chưa được sử dụng.", *mountPoint))
 	}
 
 	if *desktop {

@@ -31,6 +31,7 @@ type loginInput struct {
 	Password string
 	Remember bool
 	Message  string
+	Mount    string
 }
 
 func configureLoginWindow(attr *syscall.SysProcAttr) {

@@ -12,8 +12,10 @@ $menu = [Windows.Forms.ContextMenuStrip]::new()
 $watch = [Windows.Threading.DispatcherTimer]::new()
 try {
     $tray.Icon = [Drawing.Icon]::new($stream,[Windows.Forms.SystemInformation]::SmallIconSize)
-    $tray.Text = 'PhotoDrive · Đang chạy nền'
+    $tray.Text = 'PhotoDrive ' + $ui.Version + ' · Đang chạy nền'
     $window = [Windows.Markup.XamlReader]::Parse($ui.Layout)
+    $window.FindName('WinFspLink').add_Click({ Start-Process 'https://github.com/winfsp/winfsp' })
+    $window.FindName('LicenseLink').add_Click({ Start-Process 'https://github.com/phongngo053/PhotoDrive/blob/main/LICENSE' })
     $window.Icon = [Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($tray.Icon.Handle,[Windows.Int32Rect]::Empty,[Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
     $status = if ($ui.Offline) { 'Ngoại tuyến' } elseif ($ui.Writable) { 'Cho phép ghi' } else { 'Chỉ đọc' }
     $window.FindName('Drive').Text = $ui.Mount + '  ·  ' + $status
@@ -59,6 +61,9 @@ try {
         if ($eventArgs.Button -eq 'Left') { & $open }
     })
     $menu.Items.Add('Chọn chế độ').add_Click($open)
+    if ($ui.Updates) {
+        $menu.Items.Add('Kiểm tra cập nhật').add_Click({ [Console]::WriteLine('update') })
+    }
     if ($ui.Tools) {
         $menu.Items.Add('Album và đồng bộ (web)').add_Click({ Start-Process $ui.Tools })
     }

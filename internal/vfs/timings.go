@@ -14,6 +14,7 @@ import (
 type observedFS struct {
 	*PhotoFS
 	stat, open, dir, read, release opCounter
+	failed                         atomic.Int64
 }
 
 type opCounter struct{ calls, busy, elapsed, max atomic.Int64 }
@@ -38,7 +39,11 @@ func (o *opCounter) report() string {
 }
 func (p *observedFS) Read(s string, b []byte, o int64, h uint64) int {
 	defer p.read.start()()
-	return p.PhotoFS.Read(s, b, o, h)
+	n := p.PhotoFS.Read(s, b, o, h)
+	if n < 0 {
+		p.failed.Add(1)
+	}
+	return n
 }
 func (p *observedFS) Getattr(s string, b *fuse.Stat_t, h uint64) int {
 	defer p.stat.start()()
@@ -58,10 +63,10 @@ func (p *observedFS) Readdir(s string, f func(string, *fuse.Stat_t, int64) bool,
 }
 func (p *observedFS) sample(w io.WriteCloser) {
 	defer w.Close()
-	fmt.Fprintln(w, "time stat open dir read close (completed/active/total_ms/max_ms), cumulative cache hits and downloads")
+	fmt.Fprintln(w, "time stat open dir read close (completed/active/total_ms/max_ms), cumulative cache hits, downloads and failed reads")
 	for range 180 {
 		time.Sleep(time.Second)
 		st := p.cache.Stats()
-		fmt.Fprintf(w, "%s %s %s %s %s %s %d %d %d\n", time.Now().Format("15:04:05"), p.stat.report(), p.open.report(), p.dir.report(), p.read.report(), p.release.report(), st.L1Hits, st.L2Hits, st.L3Fetches)
+		fmt.Fprintf(w, "%s %s %s %s %s %s %d %d %d %d\n", time.Now().Format("15:04:05"), p.stat.report(), p.open.report(), p.dir.report(), p.read.report(), p.release.report(), st.L1Hits, st.L2Hits, st.L3Fetches, p.failed.Load())
 	}
 }

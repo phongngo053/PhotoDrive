@@ -111,24 +111,25 @@ func TestTrayMenu(t *testing.T) {
 	script = strings.Replace(script, "$window.Show()", "", 1)
 	script = strings.Replace(script, "[void]$window.Activate()", "", 1)
 	script = strings.Replace(script, "[Windows.Threading.Dispatcher]::Run()", `
-        if ($choices.Children.Count -ne 4 -or !$choices.Children[1].IsChecked -or $menu.Items.Count -ne 2) { throw 'initial mode' }
+        if ($choices.Children.Count -ne 4 -or !$choices.Children[1].IsChecked -or $menu.Items.Count -ne 3) { throw 'initial mode' }
         $choices.Children[2].IsChecked = $true
         $window.FindName('Apply').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
         $menu.Items[0].PerformClick()
         if (!$choices.Children[2].IsChecked) { throw 'mode not retained' }
         $menu.Items[1].PerformClick()
+        $menu.Items[2].PerformClick()
 `, 1)
 	cmd := powershell(t.Context(), script)
 	configureLoginWindow(cmd.SysProcAttr)
 	var input bytes.Buffer
-	err := json.NewEncoder(&input).Encode(trayOptions{Owner: os.Getpid(), Icon: appIcon, Layout: modeLayout, Mode: "Photographer", Mount: "P:"})
+	err := json.NewEncoder(&input).Encode(trayOptions{Owner: os.Getpid(), Icon: appIcon, Layout: modeLayout, Mode: "Photographer", Mount: "P:", Updates: true, Version: appVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
 	input.WriteString("ok\n")
 	cmd.Stdin = &input
 	out, err := cmd.CombinedOutput()
-	if err != nil || strings.Join(strings.Fields(string(out)), ",") != "ready,mode:Video,Editor,unmount" {
+	if err != nil || strings.Join(strings.Fields(string(out)), ",") != "ready,mode:Video,Editor,update,unmount" {
 		t.Fatalf("%v %.1500s", err, out)
 	}
 }
