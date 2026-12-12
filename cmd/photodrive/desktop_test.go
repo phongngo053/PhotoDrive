@@ -108,10 +108,19 @@ func TestSendProject(t *testing.T) {
 func TestTrayMenu(t *testing.T) {
 	// Exercise the actual WPF picker and tray without opening any windows.
 	script := strings.Replace(trayScript, "$tray.Visible = $true", "$tray.Visible = $false", 1)
-	script = strings.Replace(script, "$window.Show()", "", 1)
+	script = strings.Replace(script, "$window.Show()", "[void][Windows.Interop.WindowInteropHelper]::new($window).EnsureHandle()", 1)
 	script = strings.Replace(script, "[void]$window.Activate()", "", 1)
 	script = strings.Replace(script, "[Windows.Threading.Dispatcher]::Run()", `
+        if ([Windows.PresentationSource]::FromVisual($window) -or $choices.Children[1].IsChecked) { throw 'opened during startup' }
+        $menu.Items[0].PerformClick()
+        if (!$window.Icon -or $window.Icon.PixelWidth -lt 32 -or !$showEvent) { throw 'missing shell integration' }
         if ($choices.Children.Count -ne 4 -or !$choices.Children[1].IsChecked -or $menu.Items.Count -ne 3) { throw 'initial mode' }
+        if (!$startup.IsEnabled -or $startup.IsChecked) { throw 'initial startup state' }
+        $startup.IsChecked = $true
+        $startup.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        $startup.IsChecked = $false
+        $startup.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        if (!$startup.IsChecked) { throw 'did not roll back failed change' }
         $choices.Children[2].IsChecked = $true
         $window.FindName('Apply').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
         $menu.Items[0].PerformClick()
@@ -119,17 +128,17 @@ func TestTrayMenu(t *testing.T) {
         $menu.Items[1].PerformClick()
         $menu.Items[2].PerformClick()
 `, 1)
-	cmd := powershell(t.Context(), script)
+	cmd := windowCommand(t.Context(), script, "P:")
 	configureLoginWindow(cmd.SysProcAttr)
 	var input bytes.Buffer
-	err := json.NewEncoder(&input).Encode(trayOptions{Owner: os.Getpid(), Icon: appIcon, Layout: modeLayout, Mode: "Photographer", Mount: "P:", Updates: true, Version: appVersion})
+	err := json.NewEncoder(&input).Encode(trayOptions{Owner: os.Getpid(), Icon: appIcon, Layout: modeLayout, Mode: "Photographer", Mount: "P:", Updates: true, Version: appVersion, Background: true, StartupAvailable: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.WriteString("ok\n")
+	input.WriteString("ok\nerror\nok\n")
 	cmd.Stdin = &input
 	out, err := cmd.CombinedOutput()
-	if err != nil || strings.Join(strings.Fields(string(out)), ",") != "ready,mode:Video,Editor,update,unmount" {
+	if err != nil || strings.Join(strings.Fields(string(out)), ",") != "ready,startup:on,startup:off,mode:Video,Editor,update,unmount" {
 		t.Fatalf("%v %.1500s", err, out)
 	}
 }

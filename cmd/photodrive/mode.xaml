@@ -44,12 +44,20 @@
     </Style>
   </Window.Resources>
   <StackPanel Margin="20,16,20,18">
-    <DockPanel Margin="0,0,0,12">
+    <DockPanel Margin="0,0,0,14">
       <TextBlock Name="Drive" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#12675B" FontWeight="SemiBold"/>
-      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Chọn chế độ"/>
+      <Image Name="Brand" Width="28" Height="28" Margin="0,0,9,0"/>
+      <TextBlock FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center" Text="PhotoDrive"/>
     </DockPanel>
+    <TextBlock FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" Text="Chọn chế độ"/>
     <StackPanel Name="Choices"/>
-    <TextBlock Name="Notice" Margin="0,2,0,12" Foreground="#536475" Text="Bạn có thể đổi chế độ từ biểu tượng PhotoDrive."/>
+    <StackPanel Name="StartupPanel" Margin="2,6,0,10">
+      <CheckBox Name="Startup" FontSize="13" FontWeight="SemiBold" VerticalContentAlignment="Center"
+                Cursor="Hand" Content="Khởi động cùng Windows"/>
+      <TextBlock Margin="20,3,0,0" FontSize="12" Foreground="#536475" TextWrapping="Wrap"
+                 Text="Tự kết nối ở chế độ chỉ đọc bằng tài khoản đã lưu gần nhất. Nếu chưa lưu, bạn sẽ được hỏi khi đăng nhập."/>
+    </StackPanel>
+    <TextBlock Name="Notice" Margin="0,2,0,12" TextWrapping="Wrap" Foreground="#536475" Text="Bạn có thể đổi chế độ từ biểu tượng PhotoDrive."/>
     <Button Name="Apply" Height="38" FontSize="14" FontWeight="SemiBold" Foreground="White"
             Background="#08665C" Content="Áp dụng và thu gọn" IsDefault="True" Cursor="Hand">
       <Button.Template>
@@ -65,7 +73,6 @@
       </Button.Template>
     </Button>
     <TextBlock Margin="0,12,0,0" FontSize="11" TextAlignment="Center" Foreground="#536475" TextWrapping="Wrap">
-      <Hyperlink Name="LicenseLink" Foreground="#12675B">PhotoDrive · GPL-3.0</Hyperlink><LineBreak/>
       <Hyperlink Name="WinFspLink" Foreground="#12675B">WinFsp - Windows File System Proxy</Hyperlink>, Copyright (C) Bill Zissimopoulos
     </TextBlock>
   </StackPanel>

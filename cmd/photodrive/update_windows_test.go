@@ -74,9 +74,9 @@ func TestStageUpdate(t *testing.T) {
 func TestUpdateChoice(t *testing.T) {
 	for _, choice := range []string{"OK", "Cancel"} {
 		script := strings.Replace(updateScript, "$form.ShowDialog()", "'"+choice+"'", 1)
-		cmd := powershell(t.Context(), script)
+		cmd := windowCommand(t.Context(), script, "")
 		configureLoginWindow(cmd.SysProcAttr)
-		cmd.Env = append(os.Environ(), "PD_TAG=v0.3", "PD_MESSAGE=Test")
+		cmd.Env = append(cmd.Env, "PD_TAG=v0.3", "PD_MESSAGE=Test")
 		out, err := cmd.CombinedOutput()
 		if err != nil || (strings.TrimSpace(string(out)) == "install") != (choice == "OK") {
 			t.Fatalf("%v: %s", err, out)

@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	appVersion  = "v0.2"
+	appVersion  = "v0.2.2"
 	releaseAPI  = "https://api.github.com/repos/phongngo053/PhotoDrive/releases/latest"
 	releaseBase = "https://github.com/phongngo053/PhotoDrive/releases/download/"
 )
@@ -161,9 +161,9 @@ func (p pendingUpdate) replace(mount string) {
 }
 
 func updateDialog(ctx context.Context, message, tag string) bool {
-	cmd := powershell(ctx, updateScript)
+	cmd := windowCommand(ctx, updateScript, "")
 	configureLoginWindow(cmd.SysProcAttr)
-	cmd.Env = append(os.Environ(), "PD_MESSAGE="+message, "PD_TAG="+tag)
+	cmd.Env = append(cmd.Env, "PD_MESSAGE="+message, "PD_TAG="+tag)
 	out, err := cmd.Output()
 	return err == nil && strings.TrimSpace(string(out)) == "install"
 }

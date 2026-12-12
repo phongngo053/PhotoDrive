@@ -15,7 +15,7 @@ import (
 func TestLoginForm(t *testing.T) {
 	// Exercise the embedded Windows controls without showing a dialog.
 	script := strings.Replace(loginScript, "$form.ShowDialog()", "$(if ($submit.Text -ne 'Tạo ổ P:') { throw 'drive label' }; 'OK')", 1)
-	cmd := powershell(context.Background(), script)
+	cmd := windowCommand(context.Background(), script, "P:")
 	configureLoginWindow(cmd.SysProcAttr)
 	if cmd.SysProcAttr.HideWindow {
 		t.Fatal("SW_HIDE hides the first login dialog")

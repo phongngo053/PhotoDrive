@@ -15,12 +15,37 @@ try {
     $tray.Text = 'PhotoDrive ' + $ui.Version + ' · Đang chạy nền'
     $window = [Windows.Markup.XamlReader]::Parse($ui.Layout)
     $window.FindName('WinFspLink').add_Click({ Start-Process 'https://github.com/winfsp/winfsp' })
-    $window.FindName('LicenseLink').add_Click({ Start-Process 'https://github.com/phongngo053/PhotoDrive/blob/main/LICENSE' })
-    $window.Icon = [Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($tray.Icon.Handle,[Windows.Int32Rect]::Empty,[Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
+    $stream.Position = 0
+    $decoder = [Windows.Media.Imaging.IconBitmapDecoder]::new($stream, 'PreservePixelFormat', 'OnLoad')
+    $window.Icon = $decoder.Frames | Sort-Object PixelWidth -Descending | Select-Object -First 1
+    $window.FindName('Brand').Source = $window.Icon
+    $window.add_SourceInitialized({
+        Set-PhotoDriveTaskbar ([Windows.Interop.WindowInteropHelper]::new($window).Handle)
+    })
     $status = if ($ui.Offline) { 'Ngoại tuyến' } elseif ($ui.Writable) { 'Cho phép ghi' } else { 'Chỉ đọc' }
     $window.FindName('Drive').Text = $ui.Mount + '  ·  ' + $status
     $choices = $window.FindName('Choices')
     $notice = $window.FindName('Notice')
+    $startup = $window.FindName('Startup')
+    if ($ui.Offline -or $ui.Writable -or $ui.Mount -notmatch '^[a-zA-Z]:$') {
+        $window.FindName('StartupPanel').Visibility = 'Collapsed'
+    } else {
+        $startup.IsChecked = $ui.StartupEnabled
+        $startup.IsEnabled = $ui.StartupAvailable
+        if (!$ui.StartupAvailable) {
+            $notice.Text = 'Không thể đọc cài đặt khởi động. Hãy kiểm tra quyền truy cập và đường dẫn ứng dụng.'
+        }
+        $startup.add_Click({
+            $action = if ($startup.IsChecked) { 'on' } else { 'off' }
+            [Console]::WriteLine('startup:' + $action)
+            if ([Console]::ReadLine() -eq 'ok') {
+                $notice.Text = if ($startup.IsChecked) { 'Đã bật khởi động cùng Windows.' } else { 'Đã tắt khởi động cùng Windows.' }
+            } else {
+                $startup.IsChecked = !$startup.IsChecked
+                $notice.Text = 'Không thể lưu cài đặt khởi động cùng Windows.'
+            }
+        })
+    }
     $modes = @(
         @{Key='Balanced'; Glyph=[char]0xE80F; Label='Dùng hằng ngày'; Hint='Xem ảnh và video. Chọn nếu bạn chưa chắc.'}
         @{Key='Photographer'; Glyph=[char]0xE722; Label='Xem và chỉnh ảnh'; Hint='Lướt nhanh giữa nhiều ảnh chất lượng cao.'}
@@ -60,7 +85,7 @@ try {
     $tray.add_MouseClick({param($sender,$eventArgs)
         if ($eventArgs.Button -eq 'Left') { & $open }
     })
-    $menu.Items.Add('Chọn chế độ').add_Click($open)
+    $menu.Items.Add('Mở PhotoDrive', $tray.Icon.ToBitmap()).add_Click($open)
     if ($ui.Updates) {
         $menu.Items.Add('Kiểm tra cập nhật').add_Click({ [Console]::WriteLine('update') })
     }
@@ -69,15 +94,22 @@ try {
     }
     $menu.Items.Add('Tháo ổ và thoát').add_Click({ [Console]::WriteLine('unmount') })
     $tray.ContextMenuStrip = $menu
-    $watch.Interval = [TimeSpan]::FromSeconds(1)
-    $watch.add_Tick({ if ($owner.HasExited) { $window.Dispatcher.InvokeShutdown() } })
+    if ($ui.Mount -match '^[a-zA-Z]:$') {
+        $showEvent = [Threading.EventWaitHandle]::new($false, 'AutoReset', 'Local\PhotoDrive.Show.' + $ui.Mount.Substring(0,1).ToUpperInvariant())
+    }
+    $watch.Interval = [TimeSpan]::FromMilliseconds(350)
+    $watch.add_Tick({
+        if ($owner.HasExited) { $window.Dispatcher.InvokeShutdown() }
+        elseif ($showEvent -and $showEvent.WaitOne(0)) { & $open }
+    })
     $watch.Start()
     $tray.Visible = $true
     [Console]::WriteLine('ready')
-    & $open
+    if (!$ui.Background) { & $open }
     [Windows.Threading.Dispatcher]::Run()
 } finally {
     $watch.Stop()
+    if ($showEvent) { $showEvent.Dispose() }
     $tray.Dispose()
     $menu.Dispose()
     $stream.Dispose()

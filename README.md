@@ -14,6 +14,14 @@ Bạn có thể mở ảnh và video trong File Explorer mà không cần tải 
 
 Để tháo ổ, nhấp chuột phải vào biểu tượng PhotoDrive ở khay hệ thống và chọn **Tháo ổ và thoát**.
 
+## Khởi động cùng Windows
+
+Trên ổ chỉ đọc có kết nối mạng, nhấp vào biểu tượng PhotoDrive ở khay hệ thống rồi chọn **Khởi động cùng Windows**. Tùy chọn này mặc định tắt và được lưu ngay cho người dùng Windows hiện tại. Bỏ chọn để tắt.
+
+Ở lần đăng nhập Windows tiếp theo, PhotoDrive dùng tài khoản TeleCloud đã lưu gần nhất, kết nối lại đúng ký tự ổ đĩa và chạy dưới khay hệ thống. Nếu chưa lưu thông tin đăng nhập hoặc không thể kết nối, ứng dụng mở cửa sổ đăng nhập. Muốn tự kết nối, chọn **Lưu thông tin đăng nhập trên máy này** khi đăng nhập TeleCloud.
+
+Giữ nguyên vị trí của `PhotoDrive.exe`. Nếu chuyển tệp, hãy mở từ thư mục mới rồi bật lại tùy chọn. Chỉ một ổ có thể tự mở. Khi ổ đang chạy, mở lại PhotoDrive từ biểu tượng đã ghim trên thanh tác vụ để xem hoặc đổi chế độ.
+
 ## Cập nhật
 
 Nếu đang dùng v0.1, hãy tháo ổ, thoát PhotoDrive và thay file EXE cũ bằng bản mới.

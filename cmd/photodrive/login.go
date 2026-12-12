@@ -49,7 +49,7 @@ func promptLogin(in loginInput) (loginInput, error) {
 	if err != nil {
 		return loginInput{}, err
 	}
-	cmd := powershell(context.Background(), loginScript)
+	cmd := windowCommand(context.Background(), loginScript, in.Mount)
 	configureLoginWindow(cmd.SysProcAttr)
 	cmd.Stdin = bytes.NewReader(append(data, '\n'))
 	out, err := cmd.Output()

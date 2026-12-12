@@ -42,13 +42,14 @@ $cancel = Add-FieldControl Button 'Hủy' 399 38 182 100
 $cancel.DialogResult = 'Cancel'
 $caption = if ($initial.Mount -match '^[A-Za-z]:$') { 'Tạo ổ ' + $initial.Mount } else { 'Đăng nhập' }
 $submit = Add-FieldControl Button $caption 399 38 294 138
-$submit.BackColor = [Drawing.Color]::FromArgb(23,86,175)
+$submit.BackColor = [Drawing.Color]::FromArgb(8,102,92)
 $submit.ForeColor = [Drawing.Color]::White
 $submit.FlatStyle = 'Flat'
 $submit.DialogResult = 'OK'
 $form.AcceptButton = $submit
 $form.CancelButton = $cancel
 if ($server.Text -and $user.Text) { $form.ActiveControl = $password }
+Set-PhotoDriveTaskbar $form.Handle
 if ($form.ShowDialog() -eq 'OK') {
     [Console]::WriteLine((@{
         URL=$server.Text

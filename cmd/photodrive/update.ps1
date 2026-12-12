@@ -2,11 +2,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
-if (!$env:PD_TAG) {
-    [void][Windows.Forms.MessageBox]::Show($env:PD_MESSAGE, 'PhotoDrive')
-    exit
-}
 $form = [Windows.Forms.Form]::new()
+$form.Icon = [Drawing.Icon]::ExtractAssociatedIcon($env:PD_EXE)
 $form.Text = 'Cập nhật PhotoDrive'
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
@@ -31,5 +28,11 @@ $install.FlatStyle = 'Flat'
 $install.DialogResult = 'OK'
 $form.Controls.AddRange(@($label,$later,$install))
 $form.CancelButton = $later
+if (!$env:PD_TAG) {
+    $install.Visible = $false
+    $later.Left = 328
+    $later.Text = 'Đóng'
+}
+Set-PhotoDriveTaskbar $form.Handle
 if ($form.ShowDialog() -eq 'OK') { [Console]::WriteLine('install') }
 $form.Dispose()

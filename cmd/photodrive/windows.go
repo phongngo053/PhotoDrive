@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"context"
+	_ "embed"
 	"errors"
 	"io"
 	"io/fs"
@@ -68,6 +69,20 @@ func loadSecret(dir string) (string, error) {
 func powershell(ctx context.Context, script string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd
+}
+
+//go:embed taskbar.ps1
+var taskbarScript string
+
+func windowCommand(ctx context.Context, script, mount string) *exec.Cmd {
+	cmd := powershell(ctx, taskbarScript+"\n"+script)
+	exe, _ := os.Executable()
+	args := ""
+	if driveLetter(mount) {
+		args = " -desktop -mount " + mount
+	}
+	cmd.Env = append(os.Environ(), "PD_EXE="+exe, "PD_RELAUNCH_ARGS="+args)
 	return cmd
 }
 func installShortcut(mount string) error {

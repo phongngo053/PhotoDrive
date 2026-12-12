@@ -218,18 +218,20 @@ func saveProfile(settings, name string) error {
 }
 
 type trayOptions struct {
-	Owner                      int
-	Icon                       []byte
-	Mode, Mount, Tools, Layout string
-	Offline, Writable          bool
-	Updates                    bool
-	Version                    string
+	Owner                                        int
+	Icon                                         []byte
+	Mode, Mount, Tools, Layout                   string
+	Offline, Writable                            bool
+	Updates                                      bool
+	Background, StartupAvailable, StartupEnabled bool
+	Version                                      string
 }
 
 func startTray(ctx context.Context, wg *sync.WaitGroup, ui trayOptions, apply func(string) error, unmount func(), updates chan<- struct{}) error {
 	ui.Updates = updates != nil
 	ui.Version = appVersion
-	cmd := powershell(ctx, trayScript)
+	startup := configureStartup(&ui)
+	cmd := windowCommand(ctx, trayScript, ui.Mount)
 	configureLoginWindow(cmd.SysProcAttr)
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
@@ -265,15 +267,21 @@ func startTray(ctx context.Context, wg *sync.WaitGroup, ui trayOptions, apply fu
 			case "unmount":
 				unmount()
 			default:
-				if name, ok := strings.CutPrefix(msg, "mode:"); ok {
-					reply := "ok"
-					if err := apply(name); err != nil {
-						log.Print(err)
-						reply = "error"
-					}
-					if _, err := io.WriteString(in, reply+"\n"); err != nil {
-						log.Print(err)
-					}
+				var changeErr error
+				if msg == "startup:on" || msg == "startup:off" {
+					changeErr = startup.set(msg == "startup:on")
+				} else if name, ok := strings.CutPrefix(msg, "mode:"); ok {
+					changeErr = apply(name)
+				} else {
+					continue
+				}
+				reply := "ok"
+				if changeErr != nil {
+					log.Print(changeErr)
+					reply = "error"
+				}
+				if _, err := io.WriteString(in, reply+"\n"); err != nil {
+					log.Print(err)
 				}
 			}
 		}

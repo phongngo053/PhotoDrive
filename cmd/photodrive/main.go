@@ -52,6 +52,7 @@ func main() {
 	offline := flag.Bool("offline", false, "Read local snapshots without network")
 	desktop := flag.Bool("desktop", false, "Open mode picker and tray")
 	resume := flag.Bool("resume", false, "Reopen the last remembered drive read-only in desktop mode")
+	startup := flag.Bool("startup", false, "Resume read-only in the notification area at Windows sign-in")
 	dashboardEnabled := flag.Bool("dashboard", false, "Enable the optional web tools in the tray menu")
 	remember := flag.Bool("remember", false, "Save password after login using Windows DPAPI")
 	pin := flag.String("pin", "", "Download a read-only album snapshot before mounting")
@@ -80,6 +81,9 @@ func main() {
 		log.Fatal("Offline mode is read-only")
 	}
 
+	if *startup {
+		*resume = true
+	}
 	if *resume {
 		if *offline || *write || *pin != "" {
 			log.Fatal("Resume requires a read-only online drive")
@@ -88,6 +92,9 @@ func main() {
 	}
 	if len(os.Args) == 1 || *dashboardEnabled || *resume {
 		*desktop = true
+	}
+	if *desktop && !*offline && !*write && *pin == "" && showRunningDrive(*mountPoint, *startup) {
+		return
 	}
 	if err := checkDriveLetter(*mountPoint); err != nil {
 		startupError(*desktop, err)
@@ -215,6 +222,7 @@ func main() {
 	}
 	if *desktop {
 		ui := trayOptions{Owner: os.Getpid(), Icon: appIcon, Layout: modeLayout, Mode: *mode, Mount: *mountPoint, Offline: *offline, Writable: *write}
+		ui.Background = *startup
 		if *dashboardEnabled {
 			ui.Tools, err = startDashboard(ctx, &wg, journal, sc, *mountPoint, *write, *offline)
 			if err != nil {
