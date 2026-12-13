@@ -55,7 +55,7 @@
       <CheckBox Name="Startup" FontSize="13" FontWeight="SemiBold" VerticalContentAlignment="Center"
                 Cursor="Hand" Content="Khởi động cùng Windows"/>
       <TextBlock Margin="20,3,0,0" FontSize="12" Foreground="#536475" TextWrapping="Wrap"
-                 Text="Tự kết nối ở chế độ chỉ đọc bằng tài khoản đã lưu gần nhất. Nếu chưa lưu, bạn sẽ được hỏi khi đăng nhập."/>
+                 Text="Tự kết nối bằng tài khoản đã lưu gần nhất. Nếu chưa lưu, bạn sẽ được hỏi khi đăng nhập."/>
     </StackPanel>
     <TextBlock Name="Notice" Margin="0,2,0,12" TextWrapping="Wrap" Foreground="#536475" Text="Bạn có thể đổi chế độ từ biểu tượng PhotoDrive."/>
     <Button Name="Apply" Height="38" FontSize="14" FontWeight="SemiBold" Foreground="White"

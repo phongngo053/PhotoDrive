@@ -62,6 +62,7 @@ type Provider struct {
 	authMu   sync.Mutex
 	lastAuth time.Time
 
+	mkdirMu  sync.Mutex
 	dirMu    sync.Mutex
 	dirCache map[string]dirCacheEntry
 	loading  map[string]*dirLoad
@@ -534,15 +535,35 @@ func parseContentRange(header string) (start, end, total int64, ok bool) {
 
 // Mkdir creates each missing segment along remotePath.
 func (p *Provider) Mkdir(ctx context.Context, remotePath string) error {
-	clean := strings.Trim(storage.CleanRemotePath(remotePath), "/")
-	if clean == "" {
+	remotePath = storage.CleanRemotePath(remotePath)
+	if remotePath == "/" {
 		return nil
 	}
-	curr := "/"
-	for _, seg := range strings.Split(clean, "/") {
-		if seg == "" {
+	// TeleCloud auto-renames duplicate folders. Serialize local creators and
+	// double-check a cache miss before issuing a non-idempotent POST.
+	p.mkdirMu.Lock()
+	defer p.mkdirMu.Unlock()
+	var missing []string
+	for dir := remotePath; dir != "/"; dir = path.Dir(dir) {
+		entry, err := p.Stat(ctx, dir)
+		if errors.Is(err, storage.ErrNotFound) {
+			p.InvalidateDir(path.Dir(dir))
+			entry, err = p.Stat(ctx, dir)
+		}
+		if errors.Is(err, storage.ErrNotFound) {
+			missing = append(missing, dir)
 			continue
 		}
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir {
+			return storage.ErrConflict
+		}
+		break
+	}
+	for i := len(missing) - 1; i >= 0; i-- {
+		curr, seg := path.Dir(missing[i]), path.Base(missing[i])
 		resp, err := p.doAuthRequest(ctx, func() (*http.Request, error) {
 			var body bytes.Buffer
 			mw := multipart.NewWriter(&body)
@@ -566,10 +587,21 @@ func (p *Provider) Mkdir(ctx context.Context, remotePath string) error {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
 		p.InvalidateDir(curr)
-		if curr == "/" {
-			curr = "/" + seg
-		} else {
-			curr = curr + "/" + seg
+		switch resp.StatusCode {
+		case http.StatusOK, http.StatusCreated:
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return storage.ErrUnauthorized
+		case http.StatusConflict:
+			return storage.ErrConflict
+		case http.StatusTooManyRequests:
+			return storage.ErrRateLimited
+		default:
+			return fmt.Errorf("create folder failed: HTTP %d", resp.StatusCode)
+		}
+		if entry, err := p.Stat(ctx, missing[i]); err != nil {
+			return err
+		} else if !entry.IsDir {
+			return storage.ErrConflict
 		}
 	}
 	return nil
@@ -659,6 +691,27 @@ func (p *Provider) Delete(ctx context.Context, remotePath string) error {
 	if err != nil {
 		return err
 	}
+	return p.moveToTrash(ctx, entry)
+}
+
+// DeleteFile refreshes the listing before sending the checked ID. A stale
+// path must never target a replacement file or a whole folder.
+func (p *Provider) DeleteFile(ctx context.Context, expected storage.Entry) error {
+	if expected.IsDir {
+		return storage.ErrIsDir
+	}
+	p.InvalidateDir(path.Dir(expected.Path))
+	current, err := p.Stat(ctx, expected.Path)
+	if err != nil {
+		return err
+	}
+	if current.IsDir || current.ID != expected.ID || current.ETag != expected.ETag {
+		return storage.ErrConflict
+	}
+	return p.moveToTrash(ctx, current)
+}
+
+func (p *Provider) moveToTrash(ctx context.Context, entry storage.Entry) error {
 	u := fmt.Sprintf("%s/api/files/%s", p.cfg.BaseURL, url.PathEscape(entry.ID))
 	resp, err := p.doAuthRequest(ctx, func() (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, u, nil)
@@ -673,13 +726,26 @@ func (p *Provider) Delete(ctx context.Context, remotePath string) error {
 	if err != nil {
 		return err
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	defer resp.Body.Close()
+	p.InvalidateDir(path.Dir(entry.Path))
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var result struct {
+			Status string `json:"status"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil || result.Status != "moved_to_trash" {
+			return errors.New("telecloud: trash move not confirmed")
+		}
+		return nil
+	case http.StatusNotFound:
+		return storage.ErrNotFound
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return storage.ErrUnauthorized
+	case http.StatusTooManyRequests:
+		return storage.ErrRateLimited
+	default:
 		return fmt.Errorf("delete failed: HTTP %d", resp.StatusCode)
 	}
-	p.InvalidateDir(path.Dir(remotePath))
-	return nil
 }
 
 // Upload uploads a local file using TeleCloud's resumable /api/uploads chunked session API.

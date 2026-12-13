@@ -19,6 +19,8 @@ var (
 	ErrTruncatedRead = errors.New("storage: truncated read")
 	ErrUnsupported   = errors.New("storage: operation unsupported")
 	ErrConflict      = errors.New("storage: already exists or conflict")
+	ErrIsDir         = errors.New("storage: is a directory")
+	ErrBusy          = errors.New("storage: file in use")
 	ErrZeroByteFile  = errors.New("storage: zero byte file")
 )
 

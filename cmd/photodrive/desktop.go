@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -224,7 +225,38 @@ type trayOptions struct {
 	Version                                      string
 }
 
-func startTray(ctx context.Context, wg *sync.WaitGroup, ui trayOptions, apply func(string) error, unmount func(), updates chan<- struct{}) error {
+func syncSummary(jobs []writeback.Job, err error) string {
+	if err != nil {
+		return "Không đọc được trạng thái đồng bộ."
+	}
+	var pending, failed, empty int
+	for _, job := range jobs {
+		switch job.State {
+		case writeback.Dirty, writeback.Queued, writeback.Uploading, writeback.Verifying:
+			pending++
+		case writeback.Failed:
+			failed++
+		case writeback.Empty:
+			empty++
+		}
+	}
+	var parts []string
+	if failed > 0 {
+		parts = append(parts, fmt.Sprintf("%d tệp đồng bộ lỗi", failed))
+	}
+	if pending > 0 {
+		parts = append(parts, fmt.Sprintf("%d tệp đang chờ hoặc đang đồng bộ", pending))
+	}
+	if empty > 0 {
+		parts = append(parts, fmt.Sprintf("%d tệp trống chỉ lưu trên máy", empty))
+	}
+	if len(parts) == 0 {
+		return "Tệp tự đồng bộ lên TeleCloud sau khi đóng. Hiện không có tệp chờ đồng bộ."
+	}
+	return strings.Join(parts, "  ·  ")
+}
+
+func startTray(ctx context.Context, wg *sync.WaitGroup, ui trayOptions, journal *writeback.Store, apply func(string) error, unmount func(), updates chan<- struct{}) error {
 	ui.Updates = updates != nil
 	ui.Version = appVersion
 	startup := configureStartup(&ui)
@@ -250,6 +282,10 @@ func startTray(ctx context.Context, wg *sync.WaitGroup, ui trayOptions, apply fu
 		scanner := bufio.NewScanner(out)
 		for scanner.Scan() {
 			switch msg := scanner.Text(); msg {
+			case "sync":
+				if _, err := fmt.Fprintln(in, syncSummary(journal.Jobs())); err != nil {
+					log.Print(err)
+				}
 			case "update":
 				select {
 				case updates <- struct{}{}:

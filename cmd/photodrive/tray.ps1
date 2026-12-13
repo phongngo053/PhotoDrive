@@ -22,12 +22,12 @@ try {
     $window.add_SourceInitialized({
         Set-PhotoDriveTaskbar ([Windows.Interop.WindowInteropHelper]::new($window).Handle)
     })
-    $status = if ($ui.Offline) { 'Ngoại tuyến' } elseif ($ui.Writable) { 'Cho phép ghi' } else { 'Chỉ đọc' }
+    $status = if ($ui.Offline) { 'Ngoại tuyến' } elseif ($ui.Writable) { 'Ghi và xóa tệp' } else { 'Chỉ đọc' }
     $window.FindName('Drive').Text = $ui.Mount + '  ·  ' + $status
     $choices = $window.FindName('Choices')
     $notice = $window.FindName('Notice')
     $startup = $window.FindName('Startup')
-    if ($ui.Offline -or $ui.Writable -or $ui.Mount -notmatch '^[a-zA-Z]:$') {
+    if ($ui.Offline -or $ui.Mount -notmatch '^[a-zA-Z]:$') {
         $window.FindName('StartupPanel').Visibility = 'Collapsed'
     } else {
         $startup.IsChecked = $ui.StartupEnabled
@@ -59,6 +59,10 @@ try {
         [void]$choices.Children.Add($choice)
     }
     $open = {
+        if ($ui.Writable) {
+            [Console]::WriteLine('sync')
+            $notice.Text = [Console]::ReadLine()
+        }
         foreach ($item in $choices.Children) {
             $item.IsChecked = $item.DataContext.Key -eq $ui.Mode
         }

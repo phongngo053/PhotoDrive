@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 
 const (
 	Dirty     = "DIRTY"
+	Empty     = "EMPTY"
 	Queued    = "QUEUED"
 	Uploading = "UPLOADING"
 	Verifying = "VERIFYING"
@@ -273,6 +275,17 @@ func (s *Store) materialize(ctx context.Context, p string, e storage.Entry, stat
 			err = errors.Join(err, f.Sync(), f.Close())
 		}
 	}
+	if err == nil && state == Pinned && !e.IsDir {
+		// Pin downloads without holding mu. Do not publish a snapshot if
+		// Delete removed its source while the download was in progress.
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		var current storage.Entry
+		current, err = s.Provider.Stat(ctx, p)
+		if err == nil && (current.IsDir || current.ID != e.ID || current.ETag != e.ETag) {
+			err = storage.ErrConflict
+		}
+	}
 	if err == nil {
 		j.ID = filepath.Base(name)
 		_, err = s.db.Exec("INSERT INTO jobs(id,path,state,base) VALUES (?,?,?,?)", j.ID, p, state, e.ETag)
@@ -349,17 +362,24 @@ func (s *Store) Flush(id string) error {
 func (s *Store) Release(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.writers[id] == 0 {
+		return storage.ErrUnauthorized
+	}
 	if s.writers[id] > 1 {
 		s.writers[id]--
 		return nil
 	}
 	delete(s.writers, id)
-	if err := s.Flush(id); err != nil {
-		return s.failWrite(id, err)
-	}
 	e, err := s.Info(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		// WinFsp can issue Unlink before closing the last write handle.
+		return os.Remove(s.file(id))
+	}
 	if err != nil {
 		return err
+	}
+	if err := s.Flush(id); err != nil {
+		return s.failWrite(id, err)
 	}
 	if e.Size == 0 {
 		_, err = s.db.Exec("UPDATE jobs SET state='EMPTY' WHERE id=? AND state='DIRTY'", id)
@@ -405,6 +425,71 @@ func (s *Store) Rename(ctx context.Context, from, to string) error {
 	}
 	_, err = s.db.Exec("UPDATE jobs SET path=? WHERE id=?", to, j.ID)
 	return err
+}
+
+// Delete serializes unlink with staging, rename and the worker claiming a job.
+// Unpublished files never own a same-name object created by another client.
+func (s *Store) Delete(ctx context.Context, p string) error {
+	p = storage.CleanRemotePath(p)
+	if p == "/" {
+		return storage.ErrIsDir
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	j, err := s.lookup(p)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s.deleteRemote(ctx, p, "")
+	}
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(j.ID, "data-") || filepath.Base(j.ID) != j.ID {
+		return storage.ErrIsDir
+	}
+	if j.State == Pinned {
+		return storage.ErrUnsupported
+	}
+	if j.State == Uploading || j.State == Verifying {
+		return storage.ErrBusy
+	}
+	if j.Base != "" {
+		if err := s.deleteRemote(ctx, p, j.Base); err != nil {
+			return err
+		}
+	}
+	// Commit queue removal first so a restart cannot re-upload the file.
+	if _, err := s.db.Exec("DELETE FROM jobs WHERE id=?", j.ID); err != nil {
+		return err
+	}
+	if s.writers[j.ID] > 0 {
+		return nil // Release will remove the backing file.
+	}
+	if err := os.Remove(s.file(j.ID)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func (s *Store) deleteRemote(ctx context.Context, p, base string) error {
+	e, err := s.Provider.Stat(ctx, p)
+	if err != nil {
+		return err
+	}
+	if e.IsDir {
+		return storage.ErrIsDir
+	}
+	if base != "" && e.ETag != base {
+		return storage.ErrConflict
+	}
+	if byID, ok := s.Provider.(interface {
+		DeleteFile(context.Context, storage.Entry) error
+	}); ok {
+		return byID.DeleteFile(ctx, e)
+	}
+	return s.Provider.Delete(ctx, p)
 }
 
 func (s *Store) Run(ctx context.Context) {

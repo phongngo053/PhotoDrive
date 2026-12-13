@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	appVersion  = "v0.2.3"
+	appVersion  = "v0.2.5"
 	releaseAPI  = "https://api.github.com/repos/phongngo053/PhotoDrive/releases/latest"
 	releaseBase = "https://github.com/phongngo053/PhotoDrive/releases/download/"
 )
@@ -148,11 +148,11 @@ func (a releaseAsset) stage(exe string, src io.Reader) (pendingUpdate, error) {
 
 // Run only after the filesystem, cache and journal have closed. Windows locks
 // the running EXE until exit, so the helper waits and verifies both files.
-func (p pendingUpdate) replace(mount string) {
+func (p pendingUpdate) replace(mount string, writable bool) {
 	cmd := powershell(context.Background(), replaceScript)
 	cmd.Dir = filepath.Dir(p.exe)
 	cmd.Env = append(os.Environ(), "PD_CURRENT="+p.exe, "PD_NEXT="+p.path, "PD_SHA="+p.digest, "PD_NEW_VERSION="+p.version,
-		"PD_OWNER="+strconv.Itoa(os.Getpid()), "PD_DRIVE="+mount, "PD_VERSION="+strings.TrimPrefix(appVersion, "v"))
+		"PD_OWNER="+strconv.Itoa(os.Getpid()), "PD_DRIVE="+mount, "PD_WRITE="+strconv.FormatBool(writable), "PD_VERSION="+strings.TrimPrefix(appVersion, "v"))
 	if err := cmd.Start(); err != nil {
 		os.Remove(p.path)
 		_, _ = driveDialog("Không thể khởi động trình cập nhật. Bản hiện tại vẫn được giữ nguyên.", 0)

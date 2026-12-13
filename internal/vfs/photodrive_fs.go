@@ -55,11 +55,11 @@ func (fs *PhotoFS) MountConfig() (*fuse.FileSystemHost, []string) {
 		}
 	}
 	host := fuse.NewFileSystemHost(ops)
+	host.SetCapReaddirPlus(true)
 	opts := []string{"-o", "volname=PhotoDrive", "-o", "FileSystemName=PhotoDrive"}
 	if fs.writable {
 		return host, append(opts, "-o", "uid=-1,gid=-1")
 	}
-	host.SetCapReaddirPlus(true)
 	return host, append(opts, "-o", "ro", "-o", "ThreadCount=4", "-o", "FileInfoTimeout=-1", "-o", "DirInfoTimeout=3000")
 }
 
@@ -119,6 +119,10 @@ func mapStorageErr(err error) int {
 		return 0
 	case errors.Is(err, storage.ErrConflict):
 		return -fuse.EEXIST
+	case errors.Is(err, storage.ErrIsDir):
+		return -fuse.EISDIR
+	case errors.Is(err, storage.ErrBusy):
+		return -fuse.EBUSY
 	case errors.Is(err, storage.ErrUnsupported):
 		return -fuse.EROFS
 	case errors.Is(err, storage.ErrNotFound):
@@ -135,7 +139,7 @@ func mapStorageErr(err error) int {
 func isWindowsNoisePath(p string) bool {
 	base := strings.ToLower(path.Base(p))
 	switch base {
-	case "desktop.ini", "autorun.inf", "thumbs.db", ".ds_store":
+	case "desktop.ini", "autorun.inf", "thumbs.db", ".ds_store", "system volume information", "$recycle.bin":
 		return true
 	}
 	return strings.HasPrefix(base, "._")
@@ -225,9 +229,7 @@ func (fs *PhotoFS) Readdir(p string, fill func(name string, stat *fuse.Stat_t, o
 	if err != nil {
 		return mapStorageErr(err)
 	}
-	if !fs.writable {
-		fs.album.remember(entries, fs.local)
-	}
+	fs.album.remember(entries, fs.local)
 
 	fill(".", nil, 0)
 	fill("..", nil, 0)
@@ -307,7 +309,7 @@ func (fs *PhotoFS) Read(p string, buff []byte, ofst int64, fh uint64) int {
 	if err != nil && n == 0 {
 		return mapStorageErr(err)
 	}
-	if ok && !fs.writable && cache.IsPhoto(entry) && n > 0 {
+	if ok && cache.IsPhoto(entry) && n > 0 {
 		// Ignore thumbnail/header probes and random reads. Only speculate once
 		// the viewer has finished reading an image in order.
 		end := ofst + int64(n)
@@ -413,8 +415,29 @@ func (fs *PhotoFS) Rename(from, to string) int {
 	defer cancel()
 	return mapStorageErr(fs.store.Rename(ctx, storage.CleanRemotePath(from), storage.CleanRemotePath(to)))
 }
-func (fs *PhotoFS) Mkdir(string, uint32) int            { return -fuse.EROFS }
-func (fs *PhotoFS) Unlink(string) int                   { return -fuse.EROFS }
+func (fs *PhotoFS) Mkdir(p string, _ uint32) int {
+	p = storage.CleanRemotePath(p)
+	if !fs.writable || isWindowsNoisePath(p) {
+		return -fuse.EROFS
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
+	defer cancel()
+	if _, err := fs.provider.Stat(ctx, p); err == nil {
+		return -fuse.EEXIST
+	} else if !errors.Is(err, storage.ErrNotFound) {
+		return mapStorageErr(err)
+	}
+	return mapStorageErr(fs.provider.Mkdir(ctx, p))
+}
+func (fs *PhotoFS) Unlink(p string) int {
+	p = storage.CleanRemotePath(p)
+	if !fs.writable || isWindowsNoisePath(p) {
+		return -fuse.EROFS
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
+	defer cancel()
+	return mapStorageErr(fs.store.Delete(ctx, p))
+}
 func (fs *PhotoFS) Rmdir(string) int                    { return -fuse.EROFS }
 func (fs *PhotoFS) Chmod(string, uint32) int            { return -fuse.EROFS }
 func (fs *PhotoFS) Utimens(string, []fuse.Timespec) int { return -fuse.EROFS }

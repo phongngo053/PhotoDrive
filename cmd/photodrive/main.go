@@ -36,6 +36,31 @@ var profiles = map[string]profile{
 	"Low Resource": {48, 10, 8, 1},
 }
 
+type mountMode struct {
+	write, offline, resume, startup bool
+}
+
+func (m *mountMode) flags(f *flag.FlagSet) {
+	f.BoolVar(&m.write, "writeback", true, "Write, sync and delete files online (-writeback=false for read-only)")
+	f.BoolVar(&m.offline, "offline", false, "Read local snapshots without network")
+	f.BoolVar(&m.resume, "resume", false, "Reopen the last remembered drive in desktop mode")
+	f.BoolVar(&m.startup, "startup", false, "Resume in the notification area at Windows sign-in")
+}
+
+func (m *mountMode) resolve(explicit map[string]bool, pin string, remember bool) error {
+	m.resume = m.resume || m.startup
+	if m.offline {
+		if (explicit["writeback"] && m.write) || pin != "" || remember {
+			return fmt.Errorf("Offline mode is read-only")
+		}
+		m.write = false
+	}
+	if m.resume && (m.offline || pin != "") {
+		return fmt.Errorf("Resume requires an online drive without -pin")
+	}
+	return nil
+}
+
 func main() {
 	mountPoint := flag.String("mount", "P:", "Drive letter or mount point (e.g. P:)")
 	baseURL := flag.String("url", os.Getenv("PHOTODRIVE_URL"), "TeleCloud server URL (or PHOTODRIVE_URL)")
@@ -48,11 +73,9 @@ func main() {
 	readAheadMB := flag.Int64("readahead-mb", 32, "Sequential read-ahead window in MB")
 	workers := flag.Int("workers", 4, "Background prefetch workers")
 	mode := flag.String("profile", "", "Balanced, Photographer, Video Editor, Low Resource")
-	write := flag.Bool("writeback", false, "Enable local writes and publish queued files")
-	offline := flag.Bool("offline", false, "Read local snapshots without network")
+	var access mountMode
+	access.flags(flag.CommandLine)
 	desktop := flag.Bool("desktop", false, "Open mode picker and tray")
-	resume := flag.Bool("resume", false, "Reopen the last remembered drive read-only in desktop mode")
-	startup := flag.Bool("startup", false, "Resume read-only in the notification area at Windows sign-in")
 	dashboardEnabled := flag.Bool("dashboard", false, "Enable the optional web tools in the tray menu")
 	remember := flag.Bool("remember", false, "Save password after login using Windows DPAPI")
 	pin := flag.String("pin", "", "Download a read-only album snapshot before mounting")
@@ -77,23 +100,18 @@ func main() {
 		}
 		return
 	}
-	if *offline && (*write || *pin != "" || *remember) {
-		log.Fatal("Offline mode is read-only")
+	explicit := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if err := access.resolve(explicit, *pin, *remember); err != nil {
+		log.Fatal(err)
 	}
-
-	if *startup {
-		*resume = true
-	}
-	if *resume {
-		if *offline || *write || *pin != "" {
-			log.Fatal("Resume requires a read-only online drive")
-		}
+	if access.resume {
 		*baseURL, *username, *password, *remember = "", "", "", false
 	}
-	if len(os.Args) == 1 || *dashboardEnabled || *resume {
+	if len(os.Args) == 1 || *dashboardEnabled || access.resume {
 		*desktop = true
 	}
-	if *desktop && !*offline && !*write && *pin == "" && showRunningDrive(*mountPoint, *startup) {
+	if *desktop && !access.offline && *pin == "" && showRunningDrive(*mountPoint, access.startup) {
 		return
 	}
 	if err := checkDriveLetter(*mountPoint); err != nil {
@@ -114,10 +132,10 @@ func main() {
 		startupError(*desktop, err)
 	}
 	var prompt func(loginInput) (loginInput, error)
-	if *desktop && !*offline && (len(os.Args) == 1 || *username == "" || *password == "") {
+	if *desktop && !access.offline && (len(os.Args) == 1 || *username == "" || *password == "") {
 		prompt = func(in loginInput) (loginInput, error) {
 			in.Mount = *mountPoint
-			if *resume {
+			if access.resume {
 				return resumeLogin(in)
 			}
 			return promptLogin(in)
@@ -125,7 +143,7 @@ func main() {
 	}
 	provider, key, settings, err := connect(filepath.Join(home, "PhotoDrive"), loginInput{
 		account: account{*baseURL, *username}, Password: *password, Remember: *remember,
-	}, *offline, prompt)
+	}, access.offline, prompt)
 	if err == context.Canceled {
 		return
 	}
@@ -146,8 +164,6 @@ func main() {
 	if _, ok := profiles[*mode]; !ok {
 		startupError(*desktop, fmt.Errorf("Chế độ không hợp lệ (%s).", *mode))
 	}
-	explicit := map[string]bool{}
-	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
 	configFor := func(name string) cache.Config {
 		pr := profiles[name]
 		if explicit["ram-mb"] {
@@ -182,7 +198,7 @@ func main() {
 	defer func() {
 		select {
 		case p := <-pending:
-			p.replace(*mountPoint)
+			p.replace(*mountPoint, access.write)
 		default:
 		}
 	}()
@@ -206,7 +222,7 @@ func main() {
 			startupError(*desktop, err)
 		}
 	}
-	pfs := vfs.NewLocalFS(journal, sc, *write)
+	pfs := vfs.NewLocalFS(journal, sc, access.write)
 	host, opts := pfs.MountConfig()
 
 	sigCh := make(chan os.Signal, 1)
@@ -217,14 +233,14 @@ func main() {
 		host.Unmount()
 	}()
 
-	if *write {
+	if access.write {
 		wg.Go(func() { journal.Run(ctx) })
 	}
 	if *desktop {
-		ui := trayOptions{Owner: os.Getpid(), Icon: appIcon, Layout: modeLayout, Mode: *mode, Mount: *mountPoint, Offline: *offline, Writable: *write}
-		ui.Background = *startup
+		ui := trayOptions{Owner: os.Getpid(), Icon: appIcon, Layout: modeLayout, Mode: *mode, Mount: *mountPoint, Offline: access.offline, Writable: access.write}
+		ui.Background = access.startup
 		if *dashboardEnabled {
-			ui.Tools, err = startDashboard(ctx, &wg, journal, sc, *mountPoint, *write, *offline)
+			ui.Tools, err = startDashboard(ctx, &wg, journal, sc, *mountPoint, access.write, access.offline)
 			if err != nil {
 				startupError(*desktop, err)
 			}
@@ -237,15 +253,15 @@ func main() {
 			return nil
 		}
 		var updates chan struct{}
-		if len(winfspMSI) != 0 && !*offline && !*write && len(*mountPoint) == 2 && (*mountPoint)[1] == ':' {
+		if len(winfspMSI) != 0 && !access.offline && driveLetter(*mountPoint) {
 			updates = make(chan struct{})
 			wg.Go(func() { watchUpdates(ctx, updates, pending, host.Unmount) })
 		}
-		if err = startTray(ctx, &wg, ui, apply, func() { host.Unmount() }, updates); err != nil {
+		if err = startTray(ctx, &wg, ui, journal, apply, func() { host.Unmount() }, updates); err != nil {
 			startupError(*desktop, err)
 		}
 	}
-	fmt.Printf("Mounting PhotoDrive at %s (writeback=%t) ...\n", *mountPoint, *write)
+	fmt.Printf("Mounting PhotoDrive at %s (writeback=%t) ...\n", *mountPoint, access.write)
 	if !host.Mount(*mountPoint, opts) {
 		startupError(*desktop, fmt.Errorf("Không tạo được ổ %s Hãy kiểm tra WinFsp và đảm bảo ổ đĩa chưa được sử dụng.", *mountPoint))
 	}

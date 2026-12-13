@@ -10,7 +10,33 @@ import (
 
 	"telecloud-capcut/internal/cache"
 	"telecloud-capcut/internal/storage"
+	"telecloud-capcut/internal/writeback"
 )
+
+func TestUnlinkAccess(t *testing.T) {
+	p := storage.NewMockProvider()
+	p.PutFile("/Album/Ảnh.jpg", []byte("photo"))
+	s, err := writeback.Open(t.TempDir(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if rc := NewLocalFS(s, nil, false).Unlink("/Album/Ảnh.jpg"); rc != -fuse.EROFS {
+		t.Fatal("read-only", rc)
+	}
+	fs := NewLocalFS(s, nil, true)
+	for name, want := range map[string]int{
+		"/Album": -fuse.EISDIR, "/": -fuse.EISDIR, "/desktop.ini": -fuse.EROFS,
+		"/missing": -fuse.ENOENT, `\Album\Ảnh.jpg`: 0,
+	} {
+		if rc := fs.Unlink(name); rc != want {
+			t.Fatal(name, rc)
+		}
+	}
+	if rc := fs.Getattr("/Album/Ảnh.jpg", nil, ^uint64(0)); rc != -fuse.ENOENT {
+		t.Fatal("visible after unlink", rc)
+	}
+}
 
 func TestPhotoFSReadOnlySeekUnicodeAndConcurrentHandles(t *testing.T) {
 	mock := storage.NewMockProvider()

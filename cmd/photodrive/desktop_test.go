@@ -105,6 +105,16 @@ func TestSendProject(t *testing.T) {
 	}
 }
 
+func TestSyncSummary(t *testing.T) {
+	jobs := []writeback.Job{{State: writeback.Failed}, {State: writeback.Uploading}, {State: writeback.Queued}, {State: writeback.Synced}, {State: writeback.Empty}}
+	got := syncSummary(jobs, nil)
+	for _, want := range []string{"1 tệp đồng bộ lỗi", "2 tệp đang chờ", "1 tệp trống"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %s in %s", want, got)
+		}
+	}
+}
+
 func TestTrayMenu(t *testing.T) {
 	// Exercise the actual WPF picker and tray without opening any windows.
 	script := strings.Replace(trayScript, "$tray.Visible = $true", "$tray.Visible = $false", 1)
@@ -115,6 +125,8 @@ func TestTrayMenu(t *testing.T) {
         $menu.Items[0].PerformClick()
         if (!$window.Icon -or $window.Icon.PixelWidth -lt 32 -or !$showEvent) { throw 'missing shell integration' }
         if ($choices.Children.Count -ne 4 -or !$choices.Children[1].IsChecked -or $menu.Items.Count -ne 3) { throw 'initial mode' }
+        if ($window.FindName('Drive').Text -notlike '*Ghi và xóa tệp' -or $window.FindName('StartupPanel').Visibility -ne 'Visible') { throw 'writable drive' }
+        if ($notice.Text -ne 'Đang đồng bộ') { throw 'missing sync status' }
         if (!$startup.IsEnabled -or $startup.IsChecked) { throw 'initial startup state' }
         $startup.IsChecked = $true
         $startup.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
@@ -130,14 +142,14 @@ func TestTrayMenu(t *testing.T) {
 `, 1)
 	cmd := windowCommand(t.Context(), script, "P:")
 	var input bytes.Buffer
-	err := json.NewEncoder(&input).Encode(trayOptions{Owner: os.Getpid(), Icon: appIcon, Layout: modeLayout, Mode: "Photographer", Mount: "P:", Updates: true, Version: appVersion, Background: true, StartupAvailable: true})
+	err := json.NewEncoder(&input).Encode(trayOptions{Owner: os.Getpid(), Icon: appIcon, Layout: modeLayout, Mode: "Photographer", Mount: "P:", Writable: true, Updates: true, Version: appVersion, Background: true, StartupAvailable: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.WriteString("ok\nerror\nok\n")
+	input.WriteString("Đang đồng bộ\nok\nerror\nok\nĐã đồng bộ\n")
 	cmd.Stdin = &input
 	out, err := cmd.CombinedOutput()
-	if err != nil || strings.Join(strings.Fields(string(out)), ",") != "startup:on,startup:off,mode:Video,Editor,update,unmount" {
+	if err != nil || strings.Join(strings.Fields(string(out)), ",") != "sync,startup:on,startup:off,mode:Video,Editor,sync,update,unmount" {
 		t.Fatalf("%v %.1500s", err, out)
 	}
 }

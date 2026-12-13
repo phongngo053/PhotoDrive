@@ -45,7 +45,7 @@ async function preview(p){
 }
 async function refresh(){
  const s=await(await api('status')).json()
- el('drive').textContent=[s.mount,s.offline?'Ngoại tuyến':s.write?'Cho phép ghi':'Chỉ đọc'].join('  ·  ')
+ el('drive').textContent=[s.mount,s.offline?'Ngoại tuyến':s.write?'Ghi và xóa tệp':'Chỉ đọc'].join('  ·  ')
  el('pin').disabled=s.offline
  const key=JSON.stringify(s.jobs)
  if(key===previous)return

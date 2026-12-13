@@ -18,13 +18,15 @@ func driveLetter(mount string) bool {
 		(mount[0] >= 'A' && mount[0] <= 'Z' || mount[0] >= 'a' && mount[0] <= 'z')
 }
 
-// Only the executable and drive letter belong in a login command. In particular,
-// don't replay credentials, write-back or other options from the current session.
-func startupCommand(exe, mount string) (string, error) {
+// Preserve an explicit read-only mount without replaying login credentials.
+func startupCommand(exe, mount string, writable bool) (string, error) {
 	if !driveLetter(mount) || !filepath.IsAbs(exe) || strings.ContainsAny(exe, "\"\r\n\x00") {
 		return "", errors.New("invalid startup path or drive")
 	}
 	command := `"` + exe + `" -startup -mount ` + strings.ToUpper(mount)
+	if !writable {
+		command += " -writeback=false"
+	}
 	if len(utf16.Encode([]rune(command))) > 260 {
 		return "", errors.New("startup command exceeds Windows Run limit")
 	}
@@ -75,13 +77,13 @@ func (s startupEntry) set(enable bool) error {
 }
 
 func configureStartup(ui *trayOptions) startupEntry {
-	if ui.Writable || ui.Offline || !driveLetter(ui.Mount) {
+	if ui.Offline || !driveLetter(ui.Mount) {
 		return startupEntry{}
 	}
 	entry := startupEntry{path: runKey}
 	exe, err := os.Executable()
 	if err == nil {
-		entry.command, err = startupCommand(exe, ui.Mount)
+		entry.command, err = startupCommand(exe, ui.Mount, ui.Writable)
 	}
 	if err == nil {
 		ui.StartupEnabled, err = entry.enabled()

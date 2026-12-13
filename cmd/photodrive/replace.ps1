@@ -23,10 +23,12 @@ try {
     try {
         if ($env:PD_DRIVE -notmatch '^[a-zA-Z]:$') { throw 'invalid mount' }
         $drive = $env:PD_DRIVE
-        foreach ($key in @('PD_CURRENT','PD_NEXT','PD_OWNER','PD_SHA','PD_VERSION','PD_NEW_VERSION','PD_DRIVE')) {
+        $launchArgs = @('-desktop','-mount',$drive)
+        if ($env:PD_WRITE -ne 'true') { $launchArgs += '-writeback=false' }
+        foreach ($key in @('PD_CURRENT','PD_NEXT','PD_OWNER','PD_SHA','PD_VERSION','PD_NEW_VERSION','PD_DRIVE','PD_WRITE')) {
             [Environment]::SetEnvironmentVariable($key, $null, 'Process')
         }
-        Start-Process -FilePath $current -ArgumentList @('-desktop','-mount',$drive)
+        Start-Process -FilePath $current -ArgumentList $launchArgs
     } catch {
         [IO.File]::Replace($backup, $current, $next)
         throw

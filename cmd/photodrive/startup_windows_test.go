@@ -12,17 +12,20 @@ import (
 
 func TestStartupCommand(t *testing.T) {
 	exe := `C:\Ứng dụng\PhotoDrive.exe`
-	got, err := startupCommand(exe, "r:")
+	got, err := startupCommand(exe, "r:", true)
 	if err != nil || got != `"C:\Ứng dụng\PhotoDrive.exe" -startup -mount R:` {
 		t.Fatal(got, err)
 	}
+	if ro, err := startupCommand(exe, "r:", false); err != nil || ro != got+" -writeback=false" {
+		t.Fatal(ro, err)
+	}
 	for _, bad := range []string{"", "P", "1:", "P: -writeback", "P:\\"} {
-		if _, err := startupCommand(exe, bad); err == nil {
+		if _, err := startupCommand(exe, bad, true); err == nil {
 			t.Fatal("accepted invalid drive", bad)
 		}
 	}
 	for _, bad := range []string{"PhotoDrive.exe", exe + `" -pass`, exe + strings.Repeat("a", 260)} {
-		if _, err := startupCommand(bad, "P:"); err == nil {
+		if _, err := startupCommand(bad, "P:", true); err == nil {
 			t.Fatal("accepted invalid path", bad)
 		}
 	}

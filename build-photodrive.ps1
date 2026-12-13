@@ -42,6 +42,14 @@ try {
     if (!(Select-String -LiteralPath 'cmd/photodrive/update_windows.go' -Pattern ('appVersion\s*=\s*"' + [regex]::Escape($tag) + '"') -Quiet)) {
         throw 'Windows product version does not match appVersion.'
     }
+    # Older shortcuts and Windows sign-in may still launch this filename.
+    $desktop = Join-Path $PSScriptRoot 'PhotoDrive-Desktop.exe'
+    if (Test-Path -LiteralPath $desktop -PathType Leaf) {
+        Copy-Item -LiteralPath $exe.FullName -Destination $desktop
+        if ((Get-FileHash -LiteralPath $desktop).Hash -ne (Get-FileHash -LiteralPath $exe.FullName).Hash) {
+            throw 'PhotoDrive-Desktop.exe does not match PhotoDrive.exe.'
+        }
+    }
     $exe
 } finally {
     $env:CGO_ENABLED = $originalCGO

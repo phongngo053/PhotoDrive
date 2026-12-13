@@ -91,7 +91,7 @@ func TestUpdateReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"success", "tampered", "launch failed"} {
+	for _, mode := range []string{"success", "read-only", "tampered", "launch failed"} {
 		dir := t.TempDir()
 		exe := filepath.Join(dir, "PhotoDrive.exe")
 		if err := os.WriteFile(exe, data, 0600); err != nil {
@@ -107,11 +107,11 @@ func TestUpdateReplacement(t *testing.T) {
 			p.digest = strings.Repeat("a", 64)
 		}
 		// Replace only temporary copies. Never start the app or show a window.
-		start := "[Console]::WriteLine('launch')"
+		start := "[Console]::WriteLine('launch ' + ($launchArgs -join ' '))"
 		if mode == "launch failed" {
 			start = "throw 'failed'"
 		}
-		script := strings.Replace(replaceScript, "Start-Process -FilePath $current -ArgumentList @('-desktop','-mount',$drive)", start, 1)
+		script := strings.Replace(replaceScript, "Start-Process -FilePath $current -ArgumentList $launchArgs", start, 1)
 		if strings.Contains(script, "Start-Process") {
 			t.Fatal("unexpected launch")
 		}
@@ -119,13 +119,20 @@ func TestUpdateReplacement(t *testing.T) {
 		cmd := powershell(t.Context(), script)
 		version := strings.TrimPrefix(appVersion, "v")
 		cmd.Env = append(os.Environ(), "PD_OWNER=2147483647", "PD_CURRENT="+exe, "PD_NEXT="+p.path, "PD_SHA="+p.digest, "PD_VERSION="+version, "PD_NEW_VERSION="+version, "PD_DRIVE=P:")
+		cmd.Env = append(cmd.Env, fmt.Sprintf("PD_WRITE=%t", mode != "read-only"))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatal(err, string(out))
 		}
 		want, signal := data, "rejected"
-		if mode == "success" {
-			want, signal = []byte(next), "launch"
+		if mode == "success" || mode == "read-only" {
+			want, signal = []byte(next), "launch -desktop -mount P:"
+			if mode == "read-only" {
+				signal += " -writeback=false"
+			}
+			if strings.TrimSpace(string(out)) != signal {
+				t.Fatalf("%s: unexpected relaunch %s", mode, out)
+			}
 		}
 		got, err := os.ReadFile(exe)
 		if err != nil || sha256.Sum256(got) != sha256.Sum256(want) || !strings.HasPrefix(strings.TrimSpace(string(out)), signal) {
