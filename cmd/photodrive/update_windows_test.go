@@ -75,7 +75,6 @@ func TestUpdateChoice(t *testing.T) {
 	for _, choice := range []string{"OK", "Cancel"} {
 		script := strings.Replace(updateScript, "$form.ShowDialog()", "'"+choice+"'", 1)
 		cmd := windowCommand(t.Context(), script, "")
-		configureLoginWindow(cmd.SysProcAttr)
 		cmd.Env = append(cmd.Env, "PD_TAG=v0.3", "PD_MESSAGE=Test")
 		out, err := cmd.CombinedOutput()
 		if err != nil || (strings.TrimSpace(string(out)) == "install") != (choice == "OK") {
@@ -118,7 +117,6 @@ func TestUpdateReplacement(t *testing.T) {
 		}
 		script = strings.Replace(script, "[void][Windows.Forms.MessageBox]::Show", "[Console]::WriteLine('rejected ' + $_.Exception.ToString()); #", 1)
 		cmd := powershell(t.Context(), script)
-		configureLoginWindow(cmd.SysProcAttr)
 		version := strings.TrimPrefix(appVersion, "v")
 		cmd.Env = append(os.Environ(), "PD_OWNER=2147483647", "PD_CURRENT="+exe, "PD_NEXT="+p.path, "PD_SHA="+p.digest, "PD_VERSION="+version, "PD_NEW_VERSION="+version, "PD_DRIVE=P:")
 		out, err := cmd.CombinedOutput()

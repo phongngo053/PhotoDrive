@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	appVersion  = "v0.2.2"
+	appVersion  = "v0.2.3"
 	releaseAPI  = "https://api.github.com/repos/phongngo053/PhotoDrive/releases/latest"
 	releaseBase = "https://github.com/phongngo053/PhotoDrive/releases/download/"
 )
@@ -150,7 +150,6 @@ func (a releaseAsset) stage(exe string, src io.Reader) (pendingUpdate, error) {
 // the running EXE until exit, so the helper waits and verifies both files.
 func (p pendingUpdate) replace(mount string) {
 	cmd := powershell(context.Background(), replaceScript)
-	configureLoginWindow(cmd.SysProcAttr)
 	cmd.Dir = filepath.Dir(p.exe)
 	cmd.Env = append(os.Environ(), "PD_CURRENT="+p.exe, "PD_NEXT="+p.path, "PD_SHA="+p.digest, "PD_NEW_VERSION="+p.version,
 		"PD_OWNER="+strconv.Itoa(os.Getpid()), "PD_DRIVE="+mount, "PD_VERSION="+strings.TrimPrefix(appVersion, "v"))
@@ -162,7 +161,6 @@ func (p pendingUpdate) replace(mount string) {
 
 func updateDialog(ctx context.Context, message, tag string) bool {
 	cmd := windowCommand(ctx, updateScript, "")
-	configureLoginWindow(cmd.SysProcAttr)
 	cmd.Env = append(cmd.Env, "PD_MESSAGE="+message, "PD_TAG="+tag)
 	out, err := cmd.Output()
 	return err == nil && strings.TrimSpace(string(out)) == "install"

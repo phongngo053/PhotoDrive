@@ -66,10 +66,15 @@ func loadSecret(dir string) (string, error) {
 	return string(plain), err
 }
 
-func powershell(ctx context.Context, script string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+func commandWithoutConsole(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	// SW_HIDE can also hide the first WinForms dialog. Suppress only the console.
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	return cmd
+}
+
+func powershell(ctx context.Context, script string) *exec.Cmd {
+	return commandWithoutConsole(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
 }
 
 //go:embed taskbar.ps1
@@ -189,18 +194,4 @@ func copyNew(mount, name string, in *os.File) error {
 		err = errors.Join(err, out.Truncate(0))
 	}
 	return errors.Join(err, out.Sync(), out.Close())
-}
-
-// Only hide a console owned solely by a double-clicked PhotoDrive process.
-func hidePrivateConsole() func() {
-	kernel := windows.NewLazySystemDLL("kernel32.dll")
-	var pid uint32
-	count, _, _ := kernel.NewProc("GetConsoleProcessList").Call(uintptr(unsafe.Pointer(&pid)), 1)
-	hwnd, _, _ := kernel.NewProc("GetConsoleWindow").Call()
-	if count != 1 || pid != uint32(os.Getpid()) || hwnd == 0 {
-		return func() {}
-	}
-	show := windows.NewLazySystemDLL("user32.dll").NewProc("ShowWindow")
-	show.Call(hwnd, windows.SW_HIDE)
-	return func() { show.Call(hwnd, windows.SW_SHOW) }
 }

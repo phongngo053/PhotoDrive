@@ -104,7 +104,6 @@ try {
     })
     $watch.Start()
     $tray.Visible = $true
-    [Console]::WriteLine('ready')
     if (!$ui.Background) { & $open }
     [Windows.Threading.Dispatcher]::Run()
 } finally {

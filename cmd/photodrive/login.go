@@ -13,13 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"telecloud-capcut/internal/storage"
 	"telecloud-capcut/internal/telecloud"
-
-	"golang.org/x/sys/windows"
 )
 
 //go:embed login.ps1
@@ -34,12 +31,6 @@ type loginInput struct {
 	Mount    string
 }
 
-func configureLoginWindow(attr *syscall.SysProcAttr) {
-	// SW_HIDE also hides the first WinForms dialog. Suppress only the console.
-	attr.HideWindow = false
-	attr.CreationFlags |= windows.CREATE_NO_WINDOW
-}
-
 func promptLogin(in loginInput) (loginInput, error) {
 	in.Password = ""
 	data, err := json.Marshal(struct {
@@ -50,7 +41,6 @@ func promptLogin(in loginInput) (loginInput, error) {
 		return loginInput{}, err
 	}
 	cmd := windowCommand(context.Background(), loginScript, in.Mount)
-	configureLoginWindow(cmd.SysProcAttr)
 	cmd.Stdin = bytes.NewReader(append(data, '\n'))
 	out, err := cmd.Output()
 	if err != nil {

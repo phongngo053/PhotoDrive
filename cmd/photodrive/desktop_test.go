@@ -129,7 +129,6 @@ func TestTrayMenu(t *testing.T) {
         $menu.Items[2].PerformClick()
 `, 1)
 	cmd := windowCommand(t.Context(), script, "P:")
-	configureLoginWindow(cmd.SysProcAttr)
 	var input bytes.Buffer
 	err := json.NewEncoder(&input).Encode(trayOptions{Owner: os.Getpid(), Icon: appIcon, Layout: modeLayout, Mode: "Photographer", Mount: "P:", Updates: true, Version: appVersion, Background: true, StartupAvailable: true})
 	if err != nil {
@@ -138,7 +137,7 @@ func TestTrayMenu(t *testing.T) {
 	input.WriteString("ok\nerror\nok\n")
 	cmd.Stdin = &input
 	out, err := cmd.CombinedOutput()
-	if err != nil || strings.Join(strings.Fields(string(out)), ",") != "ready,startup:on,startup:off,mode:Video,Editor,update,unmount" {
+	if err != nil || strings.Join(strings.Fields(string(out)), ",") != "startup:on,startup:off,mode:Video,Editor,update,unmount" {
 		t.Fatalf("%v %.1500s", err, out)
 	}
 }

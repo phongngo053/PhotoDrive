@@ -10,13 +10,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestLoginForm(t *testing.T) {
 	// Exercise the embedded Windows controls without showing a dialog.
 	script := strings.Replace(loginScript, "$form.ShowDialog()", "$(if ($submit.Text -ne 'Tạo ổ P:') { throw 'drive label' }; 'OK')", 1)
 	cmd := windowCommand(context.Background(), script, "P:")
-	configureLoginWindow(cmd.SysProcAttr)
+	if cmd.SysProcAttr == nil || cmd.SysProcAttr.CreationFlags&windows.CREATE_NO_WINDOW == 0 {
+		t.Fatal("PowerShell must start without a console")
+	}
 	if cmd.SysProcAttr.HideWindow {
 		t.Fatal("SW_HIDE hides the first login dialog")
 	}

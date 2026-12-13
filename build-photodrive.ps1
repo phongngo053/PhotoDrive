@@ -27,6 +27,17 @@ try {
     go build -tags winfsp_bundle -trimpath -ldflags '-H=windowsgui -s -w' -o PhotoDrive.exe ./cmd/photodrive
     if ($LASTEXITCODE) { throw 'PhotoDrive build failed.' }
     $exe = Get-Item -LiteralPath 'PhotoDrive.exe'
+    # A console EXE opens a terminal before Go can run any startup code.
+    $reader = [IO.BinaryReader]::new($exe.OpenRead())
+    try {
+        $reader.BaseStream.Position = 0x3c
+        $peOffset = $reader.ReadUInt32()
+        # PE signature, COFF header, then Subsystem at optional header offset 68.
+        $reader.BaseStream.Position = $peOffset + 4 + 20 + 68
+        if ($reader.ReadUInt16() -ne 2) { throw 'PhotoDrive.exe must use the Windows GUI subsystem.' }
+    } finally {
+        $reader.Dispose()
+    }
     $tag = 'v' + $exe.VersionInfo.ProductVersion
     if (!(Select-String -LiteralPath 'cmd/photodrive/update_windows.go' -Pattern ('appVersion\s*=\s*"' + [regex]::Escape($tag) + '"') -Quiet)) {
         throw 'Windows product version does not match appVersion.'

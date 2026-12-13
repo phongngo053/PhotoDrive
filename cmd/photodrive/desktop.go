@@ -15,11 +15,9 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"telecloud-capcut/internal/cache"
@@ -165,8 +163,7 @@ func thumbnail(ctx context.Context, file, ext string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ffmpeg.exe", "-v", "error", "-max_alloc", "134217728", "-protocol_whitelist", "pipe", "-f", format, "-i", "pipe:0", "-frames:v", "1", "-vf", "scale=720:540:force_original_aspect_ratio=decrease", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd := commandWithoutConsole(ctx, "ffmpeg.exe", "-v", "error", "-max_alloc", "134217728", "-protocol_whitelist", "pipe", "-f", format, "-i", "pipe:0", "-frames:v", "1", "-vf", "scale=720:540:force_original_aspect_ratio=decrease", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
 	cmd.Stdin = input
 	b, err := cmd.Output()
 	if err != nil || len(b) == 0 {
@@ -232,7 +229,6 @@ func startTray(ctx context.Context, wg *sync.WaitGroup, ui trayOptions, apply fu
 	ui.Version = appVersion
 	startup := configureStartup(&ui)
 	cmd := windowCommand(ctx, trayScript, ui.Mount)
-	configureLoginWindow(cmd.SysProcAttr)
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -254,11 +250,6 @@ func startTray(ctx context.Context, wg *sync.WaitGroup, ui trayOptions, apply fu
 		scanner := bufio.NewScanner(out)
 		for scanner.Scan() {
 			switch msg := scanner.Text(); msg {
-			case "ready":
-				if len(os.Args) == 1 {
-					restore := hidePrivateConsole()
-					defer restore()
-				}
 			case "update":
 				select {
 				case updates <- struct{}{}:

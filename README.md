@@ -7,7 +7,7 @@ Bạn có thể mở ảnh và video trong File Explorer mà không cần tải 
 ## Cách dùng trên Windows x64
 
 1. Tải [PhotoDrive.exe](https://github.com/phongngo053/PhotoDrive/releases/latest/download/PhotoDrive.exe) và lưu ở thư mục bạn có quyền ghi.
-2. Mở ứng dụng. Nếu máy chưa có WinFsp, xác nhận cài đặt một lần và cấp quyền quản trị khi Windows yêu cầu. Bộ cài có sẵn trong PhotoDrive.
+2. Nhấp đúp vào `PhotoDrive.exe` để mở ứng dụng mà không bật cửa sổ dòng lệnh. Nếu máy chưa có WinFsp, xác nhận cài đặt một lần và cấp quyền quản trị khi Windows yêu cầu. Bộ cài có sẵn trong PhotoDrive.
 3. Nhập địa chỉ HTTPS của máy chủ TeleCloud, tên tài khoản và mật khẩu. Chọn **Tạo ổ P:** rồi mở ổ trong File Explorer.
 
 Ổ đĩa mặc định chỉ cho phép đọc. Nếu `P:` đã được sử dụng, PhotoDrive giữ nguyên ổ hiện tại. Bạn có thể chọn ký tự khác bằng lệnh `PhotoDrive.exe -desktop -mount R:` khi ổ R còn trống.
